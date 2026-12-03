@@ -19,7 +19,7 @@ For the human-facing rules see [CONTRIBUTING.md](../CONTRIBUTING.md) (CI, requir
 | **Prepare release candidate** (`release-candidate.yml`) | manual only (`version` input), from `main` | Collates changelog fragments, syncs VERSION, runs the full Tests preflight on `release/X.Y.Z`, opens the release PR, merges it when the machine conditions hold, then starts publishing. Failures open a `release-blocked` issue. | `release-candidate`, `release`, `release-blocked`, `check-version`, `sync-version`, `auto-merge release`, `lib/release-conditions`, `lib/release-candidate-files`; `test-release-candidate`, `test-release`, `test-release-blocked` | [0023](../Documentation/adr/0023-releases-are-fully-automated-after-the-trigger.md) (supersedes [0018](../Documentation/adr/0018-releases-are-published-by-merging-a-candidate.md)) |
 | **Publish merged release candidate** (`publish-release.yml`) | `pull_request` closed (merged release PR); manual (`pull_request` input) to retry | Validates the merged release PR, creates or reuses the version tag, dispatches `release.yml` and waits, reports or opens a `release-blocked` issue. | `release` (`validate-candidate`, `release-notes`, `tag`, `dispatch-and-wait`), `release-blocked`; `test-release`, `test-release-blocked` | [0023](../Documentation/adr/0023-releases-are-fully-automated-after-the-trigger.md) |
 | **Release** (`release.yml`) | manual only, dispatched by Publish (input: merged release PR number) | Re-runs Tests (tree reused), checks the tag matches VERSION and is the highest, pushes the Docker image, builds the ZIP and GitHub Release from the CHANGELOG, verifies what was published. | `release`, `check-version`, `tree-reuse`; `test-release`, `test-tree-reuse` | [0023](../Documentation/adr/0023-releases-are-fully-automated-after-the-trigger.md) (supersedes [0018](../Documentation/adr/0018-releases-are-published-by-merging-a-candidate.md)) |
-| **Ruleset drift** (`ruleset-drift.yml`) | daily cron 05:41 UTC; manual | Runs `apply-rulesets.mjs --dry-run` and opens or updates an issue when live rulesets differ from `.github/rulesets`. | `apply-rulesets`, `lib/rulesets`; `test-rulesets` | [0022](../Documentation/adr/0022-main-is-gated-by-the-owners-merge-click.md) (supersedes [0019](../Documentation/adr/0019-changes-reach-main-through-reviewed-pull-requests.md)) |
+| **Ruleset drift** (`ruleset-drift.yml`) | weekly cron, Sundays 05:30 UTC (11:00 IST); manual | Runs `apply-rulesets.mjs --dry-run` and opens or updates an issue when live rulesets differ from `.github/rulesets`. | `apply-rulesets`, `lib/rulesets`; `test-rulesets` | [0022](../Documentation/adr/0022-main-is-gated-by-the-owners-merge-click.md) (supersedes [0019](../Documentation/adr/0019-changes-reach-main-through-reviewed-pull-requests.md)) |
 
 `dependabot.yml` configures Dependabot updates; `pull_request_template.md` is the PR checklist.
 
@@ -27,7 +27,7 @@ For the human-facing rules see [CONTRIBUTING.md](../CONTRIBUTING.md) (CI, requir
 
 `.github/rulesets/main.json` and `integration.json` are the source of truth. Only the owner applies them:
 `node .github/scripts/apply-rulesets.mjs` (dry run, shows committed vs live) then `--apply` after approval.
-`Ruleset drift` flags divergence daily; `test-rulesets.mjs` fails if a required check name stops matching a job.
+`Ruleset drift` flags divergence weekly; `test-rulesets.mjs` fails if a required check name stops matching a job.
 
 | Branch | Required checks | Other rules |
 | --- | --- | --- |
