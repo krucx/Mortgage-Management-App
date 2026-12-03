@@ -2,7 +2,7 @@ name: Ruleset drift
 
 # The rulesets are code (.github/rulesets, ADR/#588) and the owner applies them with
 # `node .github/scripts/apply-rulesets.mjs --apply`. This compares the live rulesets with the
-# committed ones every day and fails the run, with the readable diff in the log and the run
+# committed ones every Sunday (11:00 IST) and fails the run, with the readable diff in the log and the run
 # summary, when they differ. A failed scheduled run emails the repository owner and shows on the
 # Actions tab, needs no issue permission, and turns green again on its own once the live rulesets
 # or the code are brought back in line, so there is no issue to remember to close.
@@ -15,7 +15,7 @@ name: Ruleset drift
 # Administration: Read-only. Until it exists the run fails and says so.
 on:
   schedule:
-    - cron: '41 5 * * *'
+    - cron: '30 5 * * 0'  # Sundays 05:30 UTC = 11:00 IST
   workflow_dispatch:
 
 permissions:
