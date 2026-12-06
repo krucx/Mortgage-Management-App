@@ -75,7 +75,7 @@ export async function run({ args, gh = ghApi, log = console.log, repo, rulesets 
     try {
       return (await gh('GET', policyBase)).policies ?? [];
     } catch (error) {
-      throw new Error(`Cannot read ${policyBase}: ${error.message.split('\n')[0]}. The token needs Administration: Read-only on this repository (the same permission that reads rulesets).`);
+      throw new Error(`Cannot read ${policyBase}: ${error.message.split('\n')[0]}. If this is a permission error, the token needs Administration: Read-only on this repository (the same permission that reads rulesets).`);
     }
   };
   drift = await sync({ items: policies, base: policyBase, list: listPolicies, apply, gh, log }) || drift;
