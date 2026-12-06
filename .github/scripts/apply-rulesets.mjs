@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Push the committed rulesets (.github/rulesets/*.json) to GitHub, or show how they differ.
+// Push the committed rulesets (.github/rulesets/*.json) and Actions policies
+// (.github/actions-policies/*.json) to GitHub, or show how they differ.
 //
 //   node .github/scripts/apply-rulesets.mjs              dry-run: print committed vs live, change nothing
 //   node .github/scripts/apply-rulesets.mjs --dry-run    the same
-//   node .github/scripts/apply-rulesets.mjs --apply      create/update the rulesets (owner approval first)
+//   node .github/scripts/apply-rulesets.mjs --apply      create/update both (owner approval first)
 //   --repo owner/name overrides the repository (default: the current checkout's, via `gh`)
 //
 // It talks to GitHub through the `gh` CLI, so it runs as whoever is signed in there. Only the owner
@@ -15,12 +16,15 @@ import { fileURLToPath } from 'node:url';
 import { diffRulesets, planApply } from './lib/rulesets.mjs';
 
 const RULESET_DIR = fileURLToPath(new URL('../rulesets/', import.meta.url));
+const POLICY_DIR = fileURLToPath(new URL('../actions-policies/', import.meta.url));
 const execFileAsync = promisify(execFile);
 
 export function committedRulesets(dir = RULESET_DIR) {
   return readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
     .map((f) => ({ file: f, ruleset: JSON.parse(readFileSync(`${dir}${f}`, 'utf8')) }));
 }
+
+export const committedPolicies = (dir = POLICY_DIR) => committedRulesets(dir);
 
 async function ghApi(method, path, body) {
   const args = ['api', '-X', method, path, '-H', 'X-GitHub-Api-Version: 2022-11-28'];
@@ -31,16 +35,11 @@ async function ghApi(method, path, body) {
   return stdout ? JSON.parse(stdout) : {};
 }
 
-export async function run({ args, gh = ghApi, log = console.log, repo, rulesets = committedRulesets() }) {
-  const unknown = args.filter((a) => !['--dry-run', '--apply'].includes(a));
-  if (unknown.length) throw new Error(`Unknown argument: ${unknown.join(' ')}`);
-  const apply = args.includes('--apply');
-  if (apply && args.includes('--dry-run')) throw new Error('Use --dry-run or --apply, not both.');
-
-  const base = `/repos/${repo}/rulesets`;
-  const existing = await gh('GET', base);
+// Compare (and with --apply, write) one kind of committed JSON against its endpoint. Returns whether any differs.
+async function sync({ items, base, list, apply, gh, log }) {
+  const existing = await list();
   let drift = false;
-  for (const { file, ruleset } of rulesets) {
+  for (const { file, ruleset } of items) {
     const plan = planApply(ruleset, existing);
     let differs = true;
     if (plan.action === 'create') {
@@ -59,6 +58,27 @@ export async function run({ args, gh = ghApi, log = console.log, repo, rulesets 
       log(`  applied (${plan.action}).`);
     }
   }
+  return drift;
+}
+
+export async function run({ args, gh = ghApi, log = console.log, repo, rulesets = committedRulesets(), policies = committedPolicies() }) {
+  const unknown = args.filter((a) => !['--dry-run', '--apply'].includes(a));
+  if (unknown.length) throw new Error(`Unknown argument: ${unknown.join(' ')}`);
+  const apply = args.includes('--apply');
+  if (apply && args.includes('--dry-run')) throw new Error('Use --dry-run or --apply, not both.');
+
+  const rulesetBase = `/repos/${repo}/rulesets`;
+  const policyBase = `/repos/${repo}/actions/policies`;
+  let drift = await sync({ items: rulesets, base: rulesetBase, list: () => gh('GET', rulesetBase), apply, gh, log });
+  // Actions policies are a separate endpoint (its list is wrapped in { policies }), never /rulesets.
+  const listPolicies = async () => {
+    try {
+      return (await gh('GET', policyBase)).policies ?? [];
+    } catch (error) {
+      throw new Error(`Cannot read ${policyBase}: ${error.message.split('\n')[0]}. If this is a permission error, GitHub documents this endpoint under Administration: Read and write (Read-only is not enough), so the token needs that on this repository.`);
+    }
+  };
+  drift = await sync({ items: policies, base: policyBase, list: listPolicies, apply, gh, log }) || drift;
   if (!apply) log(drift ? 'Dry-run: drift found; nothing changed. Re-run with --apply after owner approval.' : 'Dry-run: no drift.');
   return drift && !apply ? 1 : 0;
 }

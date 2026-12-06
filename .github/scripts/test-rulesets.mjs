@@ -117,17 +117,22 @@ test('planApply creates a missing ruleset and updates an existing one by name', 
 
 import { run } from './apply-rulesets.mjs';
 
-function fakeGh(existing) {
+function fakeGh(existing, policies = []) {
   const calls = [];
   const gh = async (method, path, body) => {
     calls.push({ method, path, body });
+    if (method === 'GET' && path.endsWith('/actions/policies')) return { total_count: policies.length, policies: policies.map(({ id, name }) => ({ id, name })) };
     if (method === 'GET' && path.endsWith('/rulesets')) return existing.map(({ id, name }) => ({ id, name }));
-    if (method === 'GET') return existing.find((r) => path.endsWith(`/${r.id}`));
+    if (method === 'GET') return [...existing, ...policies].find((r) => path.endsWith(`/${r.id}`));
     return {};
   };
   return { gh, calls };
 }
 const out = () => { const lines = []; return { log: (l) => lines.push(l), text: () => lines.join('\n') }; };
+const livePolicy = (over = {}) => ({
+  id: 9, node_id: 'x', source_type: 'Repository', source: 'o/r', created_at: 'a', updated_at: 'b', _links: {},
+  ...JSON.parse(readFileSync(new URL('../actions-policies/allow-pull-request-target.json', import.meta.url), 'utf8')), ...over,
+});
 const liveMain = () => ({ id: 5, ...JSON.parse(readFileSync(new URL('../rulesets/main.json', import.meta.url), 'utf8')) });
 
 test('dry-run (the default) prints the drift and never writes', async () => {
@@ -142,7 +147,7 @@ test('dry-run (the default) prints the drift and never writes', async () => {
 
 test('dry-run exits 0 when nothing drifts', async () => {
   const integration = JSON.parse(readFileSync(new URL('../rulesets/integration.json', import.meta.url), 'utf8'));
-  const { gh } = fakeGh([liveMain(), { id: 6, ...integration }]);
+  const { gh } = fakeGh([liveMain(), { id: 6, ...integration }], [livePolicy()]);
   const o = out();
   assert.equal(await run({ args: ['--dry-run'], gh, log: o.log, repo: 'o/r' }), 0);
   assert.match(o.text(), /no drift/i);
@@ -151,9 +156,63 @@ test('dry-run exits 0 when nothing drifts', async () => {
 test('--apply updates the existing ruleset and creates the missing one', async () => {
   const { gh, calls } = fakeGh([{ ...liveMain(), rules: [] }]);
   await run({ args: ['--apply'], gh, log: () => {}, repo: 'o/r' });
-  const writes = calls.filter((c) => c.method !== 'GET');
+  const writes = calls.filter((c) => c.method !== 'GET' && c.path.includes('/rulesets'));
   assert.deepEqual(writes.map((w) => [w.method, w.path]), [['POST', '/repos/o/r/rulesets'], ['PUT', '/repos/o/r/rulesets/5']]);
   assert.equal(writes[0].body.name, 'Protect integration branches');
+});
+
+// --- Actions policies (/actions/policies, not /rulesets) ---------------------------------------
+
+test('the committed policy allows exactly pull_request_target and workflow_run for the two workflows that need them', () => {
+  const policy = JSON.parse(readFileSync(new URL('../actions-policies/allow-pull-request-target.json', import.meta.url), 'utf8'));
+  assert.equal(policy.target, 'actions');
+  assert.deepEqual(policy.rules, [{ type: 'restrict_action_events', parameters: { allowed_events: ['pull_request_target', 'workflow_run'] } }]);
+  assert.deepEqual(policy.conditions.workflow_path.include.sort(), ['.github/workflows/coderabbit-label.yml', '.github/workflows/integration-summary.yml']);
+  for (const path of policy.conditions.workflow_path.include) assert.ok(workflow(path.split('/').pop()), path);
+});
+
+test('policies live in their own folder, so the ruleset endpoint never receives one', () => {
+  for (const f of readdirSync(new URL('../rulesets/', import.meta.url))) {
+    assert.notEqual(JSON.parse(readFileSync(new URL(`../rulesets/${f}`, import.meta.url), 'utf8')).target, 'actions', f);
+  }
+});
+
+test('dry-run reads policies from /actions/policies, reports drift, and never writes', async () => {
+  const integration = JSON.parse(readFileSync(new URL('../rulesets/integration.json', import.meta.url), 'utf8'));
+  const drifted = livePolicy({ rules: [{ type: 'restrict_action_events', parameters: { allowed_events: ['pull_request_target'] } }] });
+  const { gh, calls } = fakeGh([liveMain(), { id: 6, ...integration }], [drifted]);
+  const o = out();
+  assert.equal(await run({ args: [], gh, log: o.log, repo: 'o/r' }), 1);
+  assert.match(o.text(), /Allow pull_request_target for integration workflows.*live differs.*workflow_run/s);
+  assert.ok(calls.every((c) => c.method === 'GET'));
+  assert.ok(calls.some((c) => c.path === '/repos/o/r/actions/policies'));
+});
+
+test('a policy that matches live is no drift, whatever the order of its lists', async () => {
+  const integration = JSON.parse(readFileSync(new URL('../rulesets/integration.json', import.meta.url), 'utf8'));
+  const reordered = livePolicy();
+  reordered.conditions.workflow_path.include.reverse();
+  reordered.rules[0].parameters.allowed_events.reverse();
+  const { gh } = fakeGh([liveMain(), { id: 6, ...integration }], [reordered]);
+  assert.equal(await run({ args: [], gh, log: () => {}, repo: 'o/r' }), 0);
+});
+
+test('--apply creates a missing policy and updates a drifted one, on the policy endpoint', async () => {
+  const { gh, calls } = fakeGh([], []);
+  await run({ args: ['--apply'], gh, log: () => {}, repo: 'o/r' });
+  assert.ok(calls.some((c) => c.method === 'POST' && c.path === '/repos/o/r/actions/policies' && c.body.target === 'actions'));
+  assert.ok(!calls.some((c) => c.method !== 'GET' && c.path.endsWith('/rulesets') && c.body.target === 'actions'));
+  const f = fakeGh([], [livePolicy({ enforcement: 'disabled' })]);
+  await run({ args: ['--apply'], gh: f.gh, log: () => {}, repo: 'o/r' });
+  assert.ok(f.calls.some((c) => c.method === 'PUT' && c.path === '/repos/o/r/actions/policies/9'));
+});
+
+test('an unreadable /actions/policies says which permission is missing', async () => {
+  const gh = async (method, path) => {
+    if (path.endsWith('/actions/policies')) throw new Error('HTTP 403: Resource not accessible by personal access token');
+    return [];
+  };
+  await assert.rejects(run({ args: [], gh, log: () => {}, repo: 'o/r', rulesets: [] }), /actions\/policies.*Administration: Read and write/s);
 });
 
 test('unknown flags are refused and write nothing', async () => {
@@ -171,6 +230,7 @@ test('ruleset drift workflow is a plain scheduled + manual run of the apply scri
   assert.match(wf, /apply-rulesets\.mjs --dry-run/);
   assert.doesNotMatch(wf, /--apply\b[^\n]*"\$REPO"|apply-rulesets\.mjs --apply "/);
   assert.match(wf, /RULESETS_READ_TOKEN/);
+  assert.match(wf, /\.github\/actions-policies/, 'the sparse checkout includes the policies');
   assert.match(wf, /^permissions:\n\s+contents: read$/m);
   assert.doesNotMatch(wf, /pull_request/);
 });
