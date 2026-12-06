@@ -207,12 +207,51 @@ test('--apply creates a missing policy and updates a drifted one, on the policy 
   assert.ok(f.calls.some((c) => c.method === 'PUT' && c.path === '/repos/o/r/actions/policies/9'));
 });
 
-test('an unreadable /actions/policies says which permission is missing', async () => {
+const denied = (status = 403) => async (method, path) => {
+  if (path.endsWith('/actions/policies')) throw new Error(status === 404 ? 'HTTP 404: Not Found' : 'HTTP 403: Resource not accessible by personal access token');
+  return [];
+};
+const cleanRulesets = () => ['main', 'integration'].map((n, i) => ({ id: i + 1, ...JSON.parse(readFileSync(new URL(`../rulesets/${n}.json`, import.meta.url), 'utf8')) }));
+const gate = (rulesets) => async (method, path) => {
+  if (path.endsWith('/actions/policies')) throw new Error('HTTP 403: Resource not accessible by personal access token');
+  if (path.endsWith('/rulesets')) return rulesets.map(({ id, name }) => ({ id, name }));
+  return rulesets.find((r) => path.endsWith(`/${r.id}`));
+};
+const MISSING = /Actions policies not checked: token lacks Administration read and write; run the dry run locally with an admin token to check them/;
+
+test('--apply with an unreadable /actions/policies fails and says which permission is missing', async () => {
+  await assert.rejects(run({ args: ['--apply'], gh: denied(), log: () => {}, repo: 'o/r', rulesets: [] }), /actions\/policies.*Administration: Read and write/s);
+});
+
+for (const status of [403, 404]) {
+  test(`dry-run with HTTP ${status} on /actions/policies warns and exits 0 when the rulesets are clean`, async () => {
+    const o = out();
+    const code = await run({ args: ['--dry-run'], gh: denied(status), log: o.log, repo: 'o/r', rulesets: [] });
+    assert.equal(code, 0);
+    assert.match(o.text(), new RegExp(`^::warning::${MISSING.source}`, 'm'));
+  });
+}
+
+test('dry-run with unreadable policies still exits 1 on ruleset drift', async () => {
+  const rulesets = cleanRulesets();
+  rulesets[0] = { ...rulesets[0], rules: [] };
+  const o = out();
+  assert.equal(await run({ args: [], gh: gate(rulesets), log: o.log, repo: 'o/r' }), 1);
+  assert.match(o.text(), MISSING);
+});
+
+test('dry-run with unreadable policies and clean rulesets exits 0 with the warning', async () => {
+  const o = out();
+  assert.equal(await run({ args: [], gh: gate(cleanRulesets()), log: o.log, repo: 'o/r' }), 0);
+  assert.match(o.text(), MISSING);
+});
+
+test('dry-run still fails hard on a policy error that is not a permission error', async () => {
   const gh = async (method, path) => {
-    if (path.endsWith('/actions/policies')) throw new Error('HTTP 403: Resource not accessible by personal access token');
+    if (path.endsWith('/actions/policies')) throw new Error('HTTP 500: server error');
     return [];
   };
-  await assert.rejects(run({ args: [], gh, log: () => {}, repo: 'o/r', rulesets: [] }), /actions\/policies.*Administration: Read and write/s);
+  await assert.rejects(run({ args: [], gh, log: () => {}, repo: 'o/r', rulesets: [] }), /actions\/policies.*500/s);
 });
 
 test('unknown flags are refused and write nothing', async () => {
@@ -230,6 +269,8 @@ test('ruleset drift workflow is a plain scheduled + manual run of the apply scri
   assert.match(wf, /apply-rulesets\.mjs --dry-run/);
   assert.doesNotMatch(wf, /--apply\b[^\n]*"\$REPO"|apply-rulesets\.mjs --apply "/);
   assert.match(wf, /RULESETS_READ_TOKEN/);
+  assert.match(wf, /::error::Secret RULESETS_READ_TOKEN[^\n]*Administration: Read \(see/, 'the missing-secret message asks only for Administration: Read');
+  assert.match(wf, /Actions policies not checked/, 'the warning reaches the run summary');
   assert.match(wf, /\.github\/actions-policies/, 'the sparse checkout includes the policies');
   assert.match(wf, /^permissions:\n\s+contents: read$/m);
   assert.doesNotMatch(wf, /pull_request/);

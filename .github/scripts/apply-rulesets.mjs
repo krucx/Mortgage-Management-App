@@ -17,6 +17,7 @@ import { diffRulesets, planApply } from './lib/rulesets.mjs';
 
 const RULESET_DIR = fileURLToPath(new URL('../rulesets/', import.meta.url));
 const POLICY_DIR = fileURLToPath(new URL('../actions-policies/', import.meta.url));
+export const POLICIES_NOT_CHECKED = 'Actions policies not checked: token lacks Administration read and write; run the dry run locally with an admin token to check them.';
 const execFileAsync = promisify(execFile);
 
 export function committedRulesets(dir = RULESET_DIR) {
@@ -36,8 +37,10 @@ async function ghApi(method, path, body) {
 }
 
 // Compare (and with --apply, write) one kind of committed JSON against its endpoint. Returns whether any differs.
+// A `list` that returns null means that kind could not be read and is skipped.
 async function sync({ items, base, list, apply, gh, log }) {
   const existing = await list();
+  if (!existing) return false;
   let drift = false;
   for (const { file, ruleset } of items) {
     const plan = planApply(ruleset, existing);
@@ -71,11 +74,17 @@ export async function run({ args, gh = ghApi, log = console.log, repo, rulesets 
   const policyBase = `/repos/${repo}/actions/policies`;
   let drift = await sync({ items: rulesets, base: rulesetBase, list: () => gh('GET', rulesetBase), apply, gh, log });
   // Actions policies are a separate endpoint (its list is wrapped in { policies }), never /rulesets.
+  // A read-only token cannot list policies. A dry-run warns and carries on; --apply must not.
   const listPolicies = async () => {
     try {
       return (await gh('GET', policyBase)).policies ?? [];
     } catch (error) {
-      throw new Error(`Cannot read ${policyBase}: ${error.message.split('\n')[0]}. If this is a permission error, GitHub documents this endpoint under Administration: Read and write (Read-only is not enough), so the token needs that on this repository.`);
+      const reason = error.message.split('\n')[0];
+      if (!apply && /\b(403|404)\b|Resource not accessible/.test(reason)) {
+        log(`::warning::${POLICIES_NOT_CHECKED}`);
+        return null;
+      }
+      throw new Error(`Cannot read ${policyBase}: ${reason}. If this is a permission error, GitHub documents this endpoint under Administration: Read and write (Read-only is not enough), so the token needs that on this repository.`);
     }
   };
   drift = await sync({ items: policies, base: policyBase, list: listPolicies, apply, gh, log }) || drift;

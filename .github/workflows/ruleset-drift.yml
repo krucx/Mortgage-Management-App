@@ -12,10 +12,11 @@ name: Ruleset drift
 # Reading rulesets in full (bypass actors included) needs more than GITHUB_TOKEN can do: the token
 # has no `administration` permission. The owner adds a repository secret RULESETS_READ_TOKEN: a
 # fine-grained personal access token for this repository only, with the single permission
-# Administration. Rulesets read fine with Read-only, but GitHub documents /actions/policies under
-# Administration: Read and write, so the token needs that level for the policy check. Until the
-# secret exists the run fails and says so; if GitHub refuses /actions/policies, the run fails
-# naming the endpoint and the permission.
+# Administration: Read. Rulesets read fine with that, but GitHub documents /actions/policies under
+# Administration: Read and write, which the scheduled token deliberately lacks. So when GitHub
+# refuses /actions/policies the dry run warns ("Actions policies not checked") and still passes if
+# the rulesets match; the owner checks the policy locally with an admin token. Until the secret
+# exists the run fails and says so.
 on:
   schedule:
     - cron: '30 5 * * 0'  # Sundays 05:30 UTC = 11:00 IST
@@ -49,7 +50,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Secret RULESETS_READ_TOKEN is not set. Add a fine-grained personal access token for this repository with Administration: Read and write (needed to read /actions/policies; see the comment in .github/workflows/ruleset-drift.yml)."
+            echo "::error::Secret RULESETS_READ_TOKEN is not set. Add a fine-grained personal access token for this repository with Administration: Read (see the comment in .github/workflows/ruleset-drift.yml)."
             exit 2
           fi
           set +e
@@ -61,6 +62,9 @@ jobs:
             echo '```'
             cat /tmp/drift.txt
             echo '```'
+            if grep -q 'Actions policies not checked' /tmp/drift.txt; then
+              echo '**Warning:** Actions policies not checked: the token lacks Administration read and write. Run the dry run locally with an admin token to check them.'
+            fi
             if [ "$status" = 1 ]; then
               echo 'Live settings differ from `.github/rulesets` or `.github/actions-policies`. Either the code is stale (update the JSON in a PR) or someone changed them by hand (the owner re-applies with `node .github/scripts/apply-rulesets.mjs --apply`).'
             fi

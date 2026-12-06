@@ -32,10 +32,11 @@ For the human-facing rules see [CONTRIBUTING.md](../CONTRIBUTING.md) (CI, requir
 `.github/actions-policies/*.json` holds the repository's Actions policies (`/actions/policies`, a different endpoint from
 `/rulesets`, so they live in their own folder). `allow-pull-request-target.json` lets `pull_request_target` and `workflow_run`
 run for `integration-summary.yml` and `coderabbit-label.yml` only; without it GitHub's default block on public repos ends those
-workflows in `startup_failure`. The same script dry-runs and applies them (matched by name), and `Ruleset drift` reads them with
-the same `RULESETS_READ_TOKEN`. If GitHub refuses `/actions/policies` for that token, the run fails and names the endpoint and
-the permission to add. GitHub documents that endpoint under Administration: Read and write, so the token needs
-that level (Read-only reads rulesets but not policies).
+workflows in `startup_failure`. The same script dry-runs and applies them (matched by name). GitHub documents `/actions/policies`
+under Administration: Read and write, which the scheduled `RULESETS_READ_TOKEN` (Administration: Read) deliberately lacks. So in a
+dry run, when GitHub refuses that endpoint (403/404), `Ruleset drift` emits a `::warning::` and a line in the run summary
+("Actions policies not checked"), and passes if the rulesets match; run the dry run locally with an admin token to check the
+policies. Ruleset drift still exits 1, other errors exit 2, and `--apply` fails hard on any policy error.
 
 | Branch | Required checks | Other rules |
 | --- | --- | --- |
