@@ -79,7 +79,8 @@ export async function run({ args, gh = ghApi, log = console.log, repo, rulesets 
     try {
       return (await gh('GET', policyBase)).policies ?? [];
     } catch (error) {
-      const reason = error.message.split('\n')[0];
+      // gh puts GitHub's answer in stderr; the message only says the command failed.
+      const reason = `${error.stderr ?? ''}${error.message}`.trim().split('\n')[0];
       if (!apply && /\b(403|404)\b|Resource not accessible/.test(reason)) {
         log(`::warning::${POLICIES_NOT_CHECKED}`);
         return null;

@@ -232,6 +232,18 @@ for (const status of [403, 404]) {
   });
 }
 
+test('dry-run recognises the permission error in the stderr of a failed gh call', async () => {
+  const gh = async (method, path) => {
+    if (path.endsWith('/actions/policies')) {
+      throw Object.assign(new Error('Command failed: gh api -X GET /repos/o/r/actions/policies'), { stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
+    }
+    return [];
+  };
+  const o = out();
+  assert.equal(await run({ args: [], gh, log: o.log, repo: 'o/r', rulesets: [] }), 0);
+  assert.match(o.text(), MISSING);
+});
+
 test('dry-run with unreadable policies still exits 1 on ruleset drift', async () => {
   const rulesets = cleanRulesets();
   rulesets[0] = { ...rulesets[0], rules: [] };
