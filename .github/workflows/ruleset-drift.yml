@@ -12,8 +12,10 @@ name: Ruleset drift
 # Reading rulesets in full (bypass actors included) needs more than GITHUB_TOKEN can do: the token
 # has no `administration` permission. The owner adds a repository secret RULESETS_READ_TOKEN: a
 # fine-grained personal access token for this repository only, with the single permission
-# Administration: Read-only. Until it exists the run fails and says so. /actions/policies is read
-# with the same token; if GitHub refuses it, the run fails naming the endpoint and the permission.
+# Administration. Rulesets read fine with Read-only, but GitHub documents /actions/policies under
+# Administration: Read and write, so the token needs that level for the policy check. Until the
+# secret exists the run fails and says so; if GitHub refuses /actions/policies, the run fails
+# naming the endpoint and the permission.
 on:
   schedule:
     - cron: '30 5 * * 0'  # Sundays 05:30 UTC = 11:00 IST
@@ -47,7 +49,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Secret RULESETS_READ_TOKEN is not set. Add a fine-grained personal access token for this repository with Administration: Read-only (see the comment in .github/workflows/ruleset-drift.yml)."
+            echo "::error::Secret RULESETS_READ_TOKEN is not set. Add a fine-grained personal access token for this repository with Administration: Read and write (needed to read /actions/policies; see the comment in .github/workflows/ruleset-drift.yml)."
             exit 2
           fi
           set +e

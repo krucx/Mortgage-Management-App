@@ -212,7 +212,7 @@ test('an unreadable /actions/policies says which permission is missing', async (
     if (path.endsWith('/actions/policies')) throw new Error('HTTP 403: Resource not accessible by personal access token');
     return [];
   };
-  await assert.rejects(run({ args: [], gh, log: () => {}, repo: 'o/r', rulesets: [] }), /actions\/policies.*Administration: Read-only/s);
+  await assert.rejects(run({ args: [], gh, log: () => {}, repo: 'o/r', rulesets: [] }), /actions\/policies.*Administration: Read and write/s);
 });
 
 test('unknown flags are refused and write nothing', async () => {

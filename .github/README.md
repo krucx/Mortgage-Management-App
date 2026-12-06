@@ -34,7 +34,8 @@ For the human-facing rules see [CONTRIBUTING.md](../CONTRIBUTING.md) (CI, requir
 run for `integration-summary.yml` and `coderabbit-label.yml` only; without it GitHub's default block on public repos ends those
 workflows in `startup_failure`. The same script dry-runs and applies them (matched by name), and `Ruleset drift` reads them with
 the same `RULESETS_READ_TOKEN`. If GitHub refuses `/actions/policies` for that token, the run fails and names the endpoint and
-the permission to add (Administration: Read-only).
+the permission to add. GitHub documents that endpoint under Administration: Read and write, so the token needs
+that level (Read-only reads rulesets but not policies).
 
 | Branch | Required checks | Other rules |
 | --- | --- | --- |
