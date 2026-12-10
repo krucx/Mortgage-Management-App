@@ -32,6 +32,13 @@ page.setDefaultTimeout(5000)
 // The day of the story in the browser too, as the forms default to today.
 await page.clock.setFixedTime(new Date('2026-10-19T11:00:00'))
 const spots = {}
+let taken = 'none yet'
+// A failure outside a marker (a click, a section): Playwright's message names the selector.
+process.on('uncaughtException', (error) => {
+  console.error(`shots.mjs failed on ${page.url()}, after the "${taken}" picture:`)
+  console.error(error)
+  process.exit(1)
+})
 
 async function open(path) {
   await page.goto(base + path)
@@ -55,15 +62,26 @@ async function rect(target) {
   }, await target.elementHandle())
 }
 
+/** `measure(target)`, or an error naming the scene, the marker and the selector. */
+async function found(scene, what, target, measure) {
+  try {
+    const box = await measure(target)
+    if (!box) throw new Error('not visible')
+    return box
+  } catch (cause) {
+    throw new Error(`Scene "${scene}", ${what}: nothing on the page matches ${target}`, { cause })
+  }
+}
+
 /**
  * Screenshot `target` (a locator, or a page rectangle) as `name`, with each of `marks`
  * (key → locator) as a fraction of it, for the markers.
  */
 async function shot(name, target, marks = {}) {
-  const box = await rect(target)
+  const box = await found(name, 'the picture', target, rect)
   const b = {}
   for (const [key, locator] of Object.entries(marks)) {
-    const r = await rect(locator.first ? locator.first() : locator)
+    const r = await found(name, `marker "${key}"`, locator.first ? locator.first() : locator, rect)
     const f = (n) => Math.round(n * 10000) / 10000
     b[key] = [f((r.x - box.x) / box.width), f((r.y - box.y) / box.height), f(r.width / box.width), f(r.height / box.height)]
   }
@@ -77,6 +95,7 @@ async function shot(name, target, marks = {}) {
     fullPage: true,
   })
   spots[name] = { w: Math.round(box.width), h: height, b }
+  taken = name
   console.log(name, Math.round(box.width), height, Object.keys(b).join(' '))
 }
 
@@ -86,12 +105,13 @@ async function view(name, marks = {}) {
   const r = { x: 0, y: 0, width: 1280, height: 860 }
   const b = {}
   for (const [key, locator] of Object.entries(marks)) {
-    const box = await locator.first().boundingBox()
+    const box = await found(name, `marker "${key}"`, locator.first(), (l) => l.boundingBox())
     const f = (n) => Math.round(n * 10000) / 10000
     b[key] = [f(box.x / r.width), f(box.y / r.height), f(box.width / r.width), f(box.height / r.height)]
   }
   await page.screenshot({ path: `${out}/${name}.png` })
   spots[name] = { w: 1280, h: 860, b }
+  taken = name
   console.log(name, 1280, 860, Object.keys(b).join(' '))
 }
 
@@ -134,11 +154,11 @@ async function between(first, last) {
 
 await open('/')
 await view('dashboard', {
-  owed: page.locator('.group.owed > :first-child'),
+  owed: page.getByRole('link', { name: /^Owed on Active Mortgages/ }),
   activityMonth: page.getByLabel('Activity month'),
-  activityFigures: page.locator('.group.activity .tiles'),
+  activityFigures: page.locator('main .tiles').filter({ hasText: 'Mortgage principal lent' }),
   theme: page.locator('header button').last(),
-  dot: page.locator('nav .dot'),
+  dot: page.getByRole('navigation').getByLabel(/Dormant, to Redeem$/),
 })
 await shot('dashboard-chart', await section('Payments received each month, and the year ahead'))
 await shot('dashboard-ahead', await section('Looking ahead'))
@@ -158,7 +178,7 @@ await shot('settings-discount', card(4))
 await shot('settings-grace', card(5))
 await shot('settings-messages', card(6), {
   template: card(6).locator('textarea').first(),
-  preview: card(6).locator('.whatsapp, .bubble, [class*=preview]').first(),
+  preview: card(6).getByLabel('How the message will look in WhatsApp'),
   approve: card(6).getByText('Approve each Reminder', { exact: false }),
 })
 await shot('settings-backups', card(7), { last: card(7).locator('dl, table, p').filter({ hasText: 'mortgage-backup' }) })
@@ -226,6 +246,8 @@ await page.getByLabel(/^Lent Through/).selectOption('upi')
 await field('Gross weight (grams)').fill('3.2')
 await field('Net weight, gold only (grams)').fill('2.8')
 await settle()
+// Its Preview is debounced: Create stays disabled until it is in.
+await page.getByRole('button', { name: 'Create Mortgage', disabled: false }).waitFor()
 await shot('mortgage-new', card(), {
   active: heading('Active Mortgages'),
   lent: page.getByLabel(/^Lent Through/),
@@ -250,7 +272,7 @@ await dialog().getByRole('button', { name: 'Go back' }).click()
 
 await open('/mortgages/2')
 await view('mortgage', {
-  tiles: page.locator('.tiles, .stats').first(),
+  tiles: page.locator('main .tiles').first(),
   pay: page.getByRole('link', { name: 'Record a Payment' }),
   edit: page.getByRole('link', { name: 'Edit', exact: true }),
 })
@@ -281,7 +303,7 @@ await shot('edit-preview', card(), {
   startingRate: field('Monthly interest rate (%)'),
   interestMode,
   partMonthRule,
-  owed: card().locator('.change-tile, .tile').first(),
+  owed: card().getByRole('group', { name: 'Before and after' }).locator('.tile').first(),
   ledger: card().getByText('Ledger steps that change').first(),
 })
 // A closed Mortgage (Kavita's coin, Redeemed): its start date, Principal and starting Terms
@@ -297,7 +319,7 @@ await card().getByText('Interest over the next 12 months').first().waitFor()
 await settle()
 await shot('terms-preview', card(), {
   from: card().locator('select').first(),
-  owed: card().locator('.change-tile, .tile').first(),
+  owed: card().getByRole('group', { name: 'Before and after' }).locator('.tile').first(),
 })
 
 // Meera pays ------------------------------------------------------------------------------
@@ -380,14 +402,15 @@ await open('/payments/new?customer=1')
 await card().locator('tbody tr', { hasText: 'PairBangles' }).locator('input[type=checkbox]').uncheck()
 await field('Months for 2025-Meera-GoldChainPendant').selectOption('3')
 await card().getByRole('button', { name: /^Fill 3 × / }).click()
-await page.locator('.advance-schedules').waitFor()
+const schedule = page.getByRole('region', { name: /^Advance on / })
+await schedule.waitFor()
 await settle()
 await shot('payment-advance', card(), {
   advance: field('Advance for 2025-Meera-GoldChainPendant'),
   months: field('Months for 2025-Meera-GoldChainPendant'),
   amount: page.getByLabel('Amount received (₹)'),
-  schedule: page.locator('.advance-schedules table').first(),
-  verdict: page.locator('.advance-schedules .status').first(),
+  schedule: schedule.locator('table'),
+  verdict: schedule.locator('.status'),
 })
 
 // Meanwhile, Arjun ------------------------------------------------------------------------
@@ -413,18 +436,24 @@ await open(`/payments/${advancePayment}/receipt`)
 await shot('advance-receipt', card())
 
 await open('/call-list')
+// Each Customer's count of Mortgages, beside their numbers; each number's call link; each
+// row's reasons, found by what a marker is called.
+const countName = /^\d+ Mortgages?$/
+const mortgageCount = card().getByRole('link', { name: countName })
+const callLink = card().getByRole('link', { name: /^Call \d/ })
+const reasonMarker = card().getByLabel(/months unpaid$|^Loan-to-Value \d|^Accrues today$/)
 await shot('call-list', card(), {
-  customer: card().locator('td.call-customer'),
-  count: card().locator('.call-who a[href*="customer="]'),
-  reach: card().locator('.call-who .reach'),
-  why: card().locator('.reasons').first(),
-  legend: card().locator('.reason-legend'),
-  called: card().locator('.called-cell'),
+  customer: card().getByRole('cell').filter({ has: page.getByRole('link', { name: countName }) }),
+  count: mortgageCount,
+  reach: callLink.first().locator('..'),
+  why: reasonMarker.first().locator('..'),
+  legend: card().getByRole('list', { name: 'What the markers mean' }),
+  called: button('Again…').first().locator('..'),
   again: button('Again…'),
   sheet: card().getByRole('link', { name: 'Export to Excel' }),
-  chat: card().locator('.call-who .reach a, .call-who .reach button').last(),
+  chat: card().getByRole('button', { name: /^WhatsApp \d/ }).last(),
 })
-await card().locator('.call-who a[href*="customer="]').click()
+await mortgageCount.click()
 await settle()
 await shot('mortgages-customer', card(), { note: card().getByText('Show every Customer').locator('..') })
 // The Call Sheet back from whoever made the calls: its Preview, not saved.
@@ -484,8 +513,9 @@ await shot('waived', await closed())
 // Nothing answers: the installed app offers to start it.
 await page.route('**/api/**', (route) => route.abort('connectionrefused'))
 await open('/')
-await page.locator('main.start-gate').waitFor()
-await shot('start-screen', page.locator('main.start-gate'), { start: button('Start Mortgage Management') })
+const startGate = page.getByRole('main').filter({ has: button('Start Mortgage Management') })
+await startGate.waitFor()
+await shot('start-screen', startGate, { start: button('Start Mortgage Management') })
 await page.unroute('**/api/**')
 // A newer release is out (invented for the picture).
 await page.route('**/api/update', (route) =>
@@ -500,8 +530,9 @@ await page.route('**/api/update', (route) =>
   }),
 )
 await open('/')
-await page.locator('.update-banner summary').click()
-await shot('update-banner', page.locator('.update-banner'))
+const updateBanner = page.getByRole('region', { name: 'Update' })
+await updateBanner.locator('summary').click()
+await shot('update-banner', updateBanner)
 await page.unroute('**/api/update')
 
 // Scenes that change the book -------------------------------------------------------------

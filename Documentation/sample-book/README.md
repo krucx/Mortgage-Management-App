@@ -30,6 +30,8 @@ never touches a real database. Then look over the screenshots and the pages, and
 - **`call_sheet.py`** fills in the day's exported Call Sheet, for its import scene.
 - **`shots.mjs`** opens each scene in a browser (its clock on the same day), photographs
   it, and records where each numbered marker of `story.html` sits on it. Scenes that change
-  the book (approving a Reminder, Payments) come last.
+  the book (approving a Reminder, Payments) come last. Find things by role, label, heading or
+  visible text, never by a class name from a CSS module (the build renames those); a selector
+  that matches nothing stops the run, naming the scene and the selector.
 - **`publish.py`** writes the screenshots to `docs/shots` as WebP, sets each `<img>`'s
   width and height on the pages, and updates `story.html`'s `SPOTS`.
