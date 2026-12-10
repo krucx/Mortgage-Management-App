@@ -1,0 +1,1 @@
+- **Website pictures:** retaking them no longer risks a Waive off picture without its Preview.

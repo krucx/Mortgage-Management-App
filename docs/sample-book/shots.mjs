@@ -489,6 +489,9 @@ await button('Waive off…').click()
 await settle()
 await field('Received now (₹): the final Payment; the rest of the Outstanding is let off').fill(shortBy300)
 await field('Reason').fill('Pays as he can; ₹300 let off')
+// Its Preview is debounced too: the button names the amount let off only once the Preview
+// of what is typed is in.
+await button('Waive off ₹300').waitFor()
 await settle()
 await shot('waive', page.locator('.close-panel'))
 await open('/closures')
