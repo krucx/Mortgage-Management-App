@@ -7,6 +7,18 @@ Every release of Mortgage Management, newest first. The format follows
 
 ## Unreleased
 
+## [3.6.3] - 2026-12-10
+
+### Added
+
+- **Principal and Interest on Record a Payment:** each Mortgage's Outstanding now shows what it is made of, its Principal and its Interest (the unpaid interest and the Interest to Date together), on the Payment date.
+
+### Changed
+
+- **Repository settings as code:** the GitHub Actions policy that allows `pull_request_target` for the integration workflows is now committed under `.github/actions-policies`, and the weekly drift check covers it.
+
+- **Ruleset drift check:** when its read-only token cannot read the Actions policies, the weekly run now warns "Actions policies not checked" instead of failing; ruleset drift still fails it.
+
 ## [3.6.2] - 2026-11-27
 
 ### Changed
