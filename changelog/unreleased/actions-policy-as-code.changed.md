@@ -1,1 +1,0 @@
-- **Repository settings as code:** the GitHub Actions policy that allows `pull_request_target` for the integration workflows is now committed under `.github/actions-policies`, and the weekly drift check covers it.
