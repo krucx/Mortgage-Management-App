@@ -2705,6 +2705,8 @@ export interface components {
             not_redeemable: string | null;
             /** Outstanding Total */
             outstanding_total: number;
+            /** Principal */
+            principal: number;
             /**
              * Start Date
              * Format: date

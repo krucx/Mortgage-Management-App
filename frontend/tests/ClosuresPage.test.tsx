@@ -25,6 +25,7 @@ const row: MortgageRow = {
   not_redeemable: null,
   status: 'active',
   outstanding_total: 2_180_000,
+  principal: 2_000_000,
   unpaid_interest: 180_000,
 }
 const quote: OutstandingOnClosure = {

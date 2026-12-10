@@ -26,6 +26,7 @@ const row = (id: number, name: string): MortgageRow => ({
   not_redeemable: null,
   status: 'active',
   outstanding_total: 8_483_100,
+  principal: 8_483_100,
   unpaid_interest: 0,
 })
 

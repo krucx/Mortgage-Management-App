@@ -117,6 +117,9 @@ class MortgageRow(BaseModel):
     amount_lent: int
     status: MortgageStatus
     outstanding_total: int
+    # Of that Outstanding, the Principal; the rest is interest, the Interest to Date
+    # included
+    principal: int
     # Of that Outstanding, what upcoming Advance Instalments hold: a Redemption pays the
     # rest (ADR 0021)
     advance_held: int
@@ -193,7 +196,8 @@ def mortgage_rows(
             start_date=row["start_date"],
             amount_lent=row["amount_lent"],
             status=row["status"],
-            outstanding_total=mortgage.outstanding(as_of).total,
+            outstanding_total=owed.total,
+            principal=owed.principal,
             advance_held=mortgage.advance_held(as_of),
             not_redeemable=mortgage.not_closable(as_of),
             unpaid_interest=mortgage.unpaid_interest(as_of),
@@ -201,6 +205,7 @@ def mortgage_rows(
         )
         for row in rows
         for mortgage in [replayed[row["id"]]]
+        for owed in [mortgage.outstanding(as_of)]
     ]
 
 
