@@ -32,10 +32,13 @@ page.setDefaultTimeout(5000)
 // The day of the story in the browser too, as the forms default to today.
 await page.clock.setFixedTime(new Date('2026-10-19T11:00:00'))
 const spots = {}
-let taken = 'none yet'
-// A failure outside a marker (a click, a section): Playwright's message names the selector.
+// Any failure names its scene: the picture next taken after the failing line of this script.
+// Playwright's own message, printed with it, names the selector.
 process.on('uncaughtException', (error) => {
-  console.error(`shots.mjs failed on ${page.url()}, after the "${taken}" picture:`)
+  const line = [...String(error.stack).matchAll(/shots\.mjs:(\d+)/g)].at(-1)?.[1] ?? 1
+  const rest = readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(line - 1).join('\n')
+  const scene = rest.match(/\b(?:shot|view)\('([^']+)'/)?.[1]
+  console.error(`shots.mjs failed in scene "${scene}" on ${page.url()}:`)
   console.error(error)
   process.exit(1)
 })
@@ -69,7 +72,7 @@ async function found(scene, what, target, measure) {
     if (!box) throw new Error('not visible')
     return box
   } catch (cause) {
-    throw new Error(`Scene "${scene}", ${what}: nothing on the page matches ${target}`, { cause })
+    throw new Error(`Scene "${scene}", ${what}: could not find ${target}`, { cause })
   }
 }
 
@@ -95,7 +98,6 @@ async function shot(name, target, marks = {}) {
     fullPage: true,
   })
   spots[name] = { w: Math.round(box.width), h: height, b }
-  taken = name
   console.log(name, Math.round(box.width), height, Object.keys(b).join(' '))
 }
 
@@ -111,7 +113,6 @@ async function view(name, marks = {}) {
   }
   await page.screenshot({ path: `${out}/${name}.png` })
   spots[name] = { w: 1280, h: 860, b }
-  taken = name
   console.log(name, 1280, 860, Object.keys(b).join(' '))
 }
 
