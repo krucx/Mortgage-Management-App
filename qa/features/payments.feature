@@ -163,6 +163,20 @@ Feature: Payments
       And 2025-Backdate-GoldRing is ticked
       And 2025-Backdate-GoldCoin is not ticked
 
+    @screen:/payments/new
+    Scenario: Each Outstanding shows its Principal and Interest, on the Payment date
+      Given "Parts Customer" was lent ₹30,000 on 5 Sept 2025 against a Gold chain
+      And was also lent ₹20,000 on 5 Oct 2025 against a Gold ring
+      And today is 15 Nov 2025
+      When the Lender opens a new Payment from "Parts Customer"
+      # Two months charged on the chain and one on the ring, plus the month under way.
+      Then 2025-Parts-GoldChain owes ₹32,700: Principal ₹30,000, Interest ₹2,700
+      And 2025-Parts-GoldRing owes ₹21,200: Principal ₹20,000, Interest ₹1,200
+      When the Lender unticks 2025-Parts-GoldRing
+      And the Lender dates the Payment 20 Oct 2025
+      Then 2025-Parts-GoldChain owes ₹31,800: Principal ₹30,000, Interest ₹1,800
+      And 2025-Parts-GoldRing owes ₹20,600: Principal ₹20,000, Interest ₹600
+
   Rule: Paying the full Outstanding Redeems each Mortgage
 
     @screen:/payments/new @screen:/payments/:id/receipt

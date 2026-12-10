@@ -172,8 +172,18 @@ export function AllocationFieldset({
                         </button>
                       )}
                     </td>
-                    <td className="num" data-label={`Outstanding on ${formatDate(paidOn)}`}>
+                    <td
+                      className={`num ${styles.owed}`}
+                      data-label={`Outstanding on ${formatDate(paidOn)}`}
+                    >
                       {formatINR(m.outstanding_total)}
+                      {/* Parts of that one figure, never a second amount to pay. */}
+                      <dl className={styles.breakdown}>
+                        <dt>Principal</dt>
+                        <dd>{formatINR(m.principal)}</dd>
+                        <dt>Interest</dt>
+                        <dd>{formatINR(m.outstanding_total - m.principal)}</dd>
+                      </dl>
                     </td>
                     {mode === 'percent' && (
                       <td className="num" data-label="%">

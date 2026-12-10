@@ -6,7 +6,7 @@ import { shownINR } from './shown';
 // The payment form (/payments/new): choosing the Customer and Mortgages, the allocation
 // modes, paying the full Outstanding, its problems, the Cash Limit's warning and saving.
 
-type Row = { id: number; name: string; outstanding_total: number; advance_held: number };
+type Row = { id: number; name: string; outstanding_total: number; principal: number; advance_held: number };
 
 /** The Customer's Active Mortgages with what each owed on `day` (default: the scenario's), as
  * the form lists them. */
@@ -26,6 +26,15 @@ const toPay = (m: Row) => m.outstanding_total - m.advance_held;
 function allocationRow(page: Page, mortgage: string) {
   return page.getByRole('row', { name: new RegExp(`Include ${mortgage}`) });
 }
+
+/** The Mortgage's Outstanding cell: the figure, then what it is made of. */
+function outstandingCell(page: Page, mortgage: string) {
+  return allocationRow(page, mortgage).getByRole('cell').filter({ has: page.getByRole('term') });
+}
+
+/** That cell's whole text, for the figures as the screen spells them. */
+const breakdown = (total: string, principal: string, interest: string) =>
+  new RegExp(`^${total}\\s*Principal\\s*${principal}\\s*Interest\\s*${interest}$`);
 
 function include(page: Page, mortgage: string) {
   return page.getByRole('checkbox', { name: `Include ${mortgage}` });
@@ -160,9 +169,19 @@ Then('each Outstanding shown is what it owed on {day}', async ({ page, lender },
   const owed = await activeOn(lender, day.iso);
   expect(owed.length).toBeGreaterThan(1);
   for (const m of owed) {
-    await expect(allocationRow(page, m.name).getByRole('cell', { name: shownINR(m.outstanding_total), exact: true })).toBeVisible();
+    const { outstanding_total: total, principal } = m;
+    await expect(outstandingCell(page, m.name)).toHaveText(
+      breakdown(shownINR(total), shownINR(principal), shownINR(total - principal)),
+    );
   }
 });
+
+Then(
+  '{mortgage} owes {money}: Principal {money}, Interest {money}',
+  async ({ page }, mortgage: string, total: Money, principal: Money, interest: Money) => {
+    await expect(outstandingCell(page, mortgage)).toHaveText(breakdown(total.shown, principal.shown, interest.shown));
+  },
+);
 
 Then("each Mortgage's Amount is its whole Outstanding", async ({ page, lender }) => {
   for (const m of await activeOn(lender)) {

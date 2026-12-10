@@ -1,0 +1,1 @@
+- **Principal and Interest on Record a Payment:** each Mortgage's Outstanding now shows what it is made of, its Principal and its Interest (the unpaid interest and the Interest to Date together), on the Payment date.

@@ -37,6 +37,25 @@ button.graceChoice:disabled {
   cursor: not-allowed;
 }
 
+/* What a Mortgage's Outstanding is made of, quieter under it: labels in one column, amounts
+   lined up on their right. */
+.breakdown {
+  justify-content: end;
+  grid-template-columns: repeat(2, max-content);
+  gap: 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.breakdown dt {
+  text-align: left;
+}
+
+.breakdown dd {
+  text-align: right;
+}
+
 /* On a phone: each Mortgage is a card of labelled fields, never scrolling sideways; the
    include box and Mortgage Name share its first line. */
 @media (max-width: 640px) {
@@ -82,6 +101,15 @@ button.graceChoice:disabled {
     display: block;
     color: var(--muted);
     font-size: 0.8rem;
+  }
+
+  /* Never narrower than its figures, which don't wrap: it takes a line of its own instead. */
+  table.allocations td.owed {
+    min-width: min-content;
+  }
+
+  table.allocations .breakdown {
+    justify-content: start;
   }
 
   table.allocations input:global(.small-input) {

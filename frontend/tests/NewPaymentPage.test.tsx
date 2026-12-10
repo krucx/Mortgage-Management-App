@@ -48,6 +48,7 @@ const row: MortgageRow = {
   amount_lent: mortgage.amount_lent,
   status: 'active',
   outstanding_total: 5_150_000,
+  principal: 5_000_000,
   advance_held: 0,
   not_redeemable: null,
   unpaid_interest: 0,
@@ -280,7 +281,14 @@ test('declining the cap or the large-Discount confirmation saves nothing', async
 
 // --- Each Mortgage's one figure: its Outstanding on the Payment date.
 
-const ring = { ...row, id: 8, name: '2026GoldRing', outstanding_total: 2_000_000 }
+// Owing no interest: all of it Principal.
+const ring = {
+  ...row,
+  id: 8,
+  name: '2026GoldRing',
+  outstanding_total: 2_000_000,
+  principal: 2_000_000,
+}
 
 const LATER_PAYMENT =
   'There are Payments after that date (latest 01 Apr 2026); close it on or after then'
@@ -313,6 +321,8 @@ function quoting(extra: Record<string, unknown> = {}) {
       const items = [row, ring].map((m) => ({
         ...m,
         outstanding_total: owed(m.id, on),
+        // ₹500 of Principal capitalised on 1 Apr 2026.
+        principal: m.id === 7 && on < '2026-04-01' ? 4_950_000 : m.principal,
         not_redeemable: m.id === 8 && on < '2026-04-01' ? LATER_PAYMENT : null,
       }))
       return { items, total: 2, page: 1, page_size: 2 }
@@ -353,6 +363,39 @@ test('each Mortgage shows one figure, its Outstanding on the Payment date, back-
   ).toBeTruthy()
   expect(await within(chain).findByText('₹51,000')).toBeTruthy()
   expect(screen.queryByText(/Redemption Amount/)).toBeNull()
+})
+
+/** What the Mortgage's Outstanding is shown to be made of, each amount after its label. */
+function breakdownOf(name: string) {
+  const mortgageRow = screen.getByRole('link', { name }).closest('tr')!
+  return within(mortgageRow)
+    .getAllByRole('term')
+    .map((term) => `${term.textContent} ${term.nextElementSibling?.textContent}`)
+}
+
+test('each Outstanding shows its Principal and Interest, ticked or not, at ₹0 too', async () => {
+  showPage(quoting(), '/payments/new?customer=3&mortgage=7', {
+    '/payments/new': <NewPaymentPage />,
+  })
+
+  await screen.findByRole('link', { name: ring.name })
+  const unticked = screen.getByRole('checkbox', { name: `Include ${ring.name}` })
+  expect((unticked as HTMLInputElement).checked).toBe(false)
+  expect(breakdownOf(row.name)).toEqual(['Principal ₹50,000', 'Interest ₹1,500'])
+  expect(breakdownOf(ring.name)).toEqual(['Principal ₹20,000', 'Interest ₹0'])
+})
+
+test('the Principal and Interest follow the Payment date, together with the Outstanding', async () => {
+  showPage(quoting(), '/payments/new?customer=3', { '/payments/new': <NewPaymentPage /> })
+  await screen.findByRole('link', { name: row.name })
+
+  fireEvent.change(screen.getByLabelText('Date received'), { target: { value: '2026-03-15' } })
+
+  await vi.waitFor(() =>
+    expect(breakdownOf(row.name)).toEqual(['Principal ₹49,500', 'Interest ₹1,500']),
+  )
+  const chain = screen.getByRole('link', { name: row.name }).closest('tr')!
+  expect(within(chain).getByText('₹51,000')).toBeTruthy()
 })
 
 test('paying the full Outstanding fills each chosen Mortgage with its Outstanding, and the total with their sum', async () => {
@@ -474,10 +517,8 @@ test('equal shares fill the smaller Mortgages up to their Outstanding, and the r
   // ₹71,500: ₹20,000 Redeems the ring; the chain's ₹51,500 is the rest.
   fireEvent.change(screen.getByLabelText('Amount received (₹)'), { target: { value: '71500' } })
 
-  const chain = screen.getByRole('link', { name: row.name }).closest('tr')!
-  const ringRow = screen.getByRole('link', { name: ring.name }).closest('tr')!
-  expect(within(chain).getAllByText('₹51,500')).toHaveLength(2) // Outstanding, and allocated
-  expect(within(ringRow).getAllByText('₹20,000')).toHaveLength(2)
+  expect(allocated(row)).toBe('₹51,500')
+  expect(allocated(ring)).toBe('₹20,000')
 })
 
 // --- Amount received and the Allocations kept in step: the side typed last stays put.
