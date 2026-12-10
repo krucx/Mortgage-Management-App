@@ -1,0 +1,1 @@
+- The script that retakes the documentation screenshots from the sample book runs to the end again, and a selector that matches nothing now names the scene and the selector.
