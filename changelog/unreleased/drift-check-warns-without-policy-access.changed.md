@@ -1,1 +1,0 @@
-- **Ruleset drift check:** when its read-only token cannot read the Actions policies, the weekly run now warns "Actions policies not checked" instead of failing; ruleset drift still fails it.
