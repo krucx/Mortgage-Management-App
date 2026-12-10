@@ -1,0 +1,1 @@
+- **Website pictures:** the Dashboard and New Customer screenshots now match the app.
