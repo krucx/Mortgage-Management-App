@@ -489,6 +489,8 @@ await button('Waive off…').click()
 await settle()
 await field('Received now (₹): the final Payment; the rest of the Outstanding is let off').fill(shortBy300)
 await field('Reason').fill('Pays as he can; ₹300 let off')
+// Its Preview is debounced too: wait for it, or the picture can be taken without it.
+await page.locator('.close-panel').getByText('Ledger steps that change').waitFor()
 await settle()
 await shot('waive', page.locator('.close-panel'))
 await open('/closures')
